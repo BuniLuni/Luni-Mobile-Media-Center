@@ -1,11 +1,15 @@
 package com.luni.mediacenter
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,16 +18,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,277 +44,273 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
-private val TerminalBackground = Color(0xFF080D0B)
-private val PanelBackground = Color(0xFF101A15)
-private val TerminalGreen = Color(0xFF70F0A0)
-private val MutedGreen = Color(0xFF8BAA96)
-private val BorderGreen = Color(0xFF294B37)
+internal val Bg = Color(0xFF070B09)
+internal val Panel = Color(0xFF0F1813)
+internal val PanelHi = Color(0xFF15231B)
+internal val Green = Color(0xFF70F0A0)
+internal val Muted = Color(0xFF8BAA96)
+internal val Border = Color(0xFF244634)
+internal val Warn = Color(0xFFFFB86B)
+internal val Mono = FontFamily.Monospace
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = TerminalBackground,
-                surface = PanelBackground,
-                primary = TerminalGreen,
-                onBackground = TerminalGreen,
-                onSurface = TerminalGreen
-            )) {
-                LuniMediaCenter()
-            }
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = Bg, surface = Panel, primary = Green,
+                    onBackground = Green, onSurface = Green
+                )
+            ) { LuniMediaCenter() }
         }
     }
 }
 
-private data class Section(
-    val label: String,
-    val title: String,
-    val description: String
-)
+private data class Section(val label: String, val title: String, val hint: String, val placeholder: String)
 
 private val sections = listOf(
-    Section("HOME", "SYSTEM OVERVIEW", "Your media, one terminal."),
-    Section("IPTV", "LIVE TELEVISION", "M3U playlist support is coming first."),
-    Section("RSS", "FEED READER", "Follow headlines and read articles."),
-    Section("YOUTUBE", "VIDEO SEARCH", "Search and organize video content."),
-    Section("MUSIC", "MUSIC LIBRARY", "Find music and build listening queues."),
-    Section("NEWS", "NEWS DESK", "Search news sources and topics.")
+    Section("HOME", "SEARCH EVERYTHING", "Videos and headlines in one place.", "Search videos & news..."),
+    Section("REXA", "REXA", "Your pocket assistant. Ask her to find things.", ""),
+    Section("YOUTUBE", "VIDEO SEARCH", "Tap a result to open it in YouTube.", "Search YouTube..."),
+    Section("MUSIC", "MUSIC SEARCH", "Songs and mixes from YouTube.", "Search songs or artists..."),
+    Section("NEWS", "NEWS DESK", "Live headlines via Google News.", "Search news topics..."),
+    Section("RSS", "FEED READER", "Paste a feed URL (https://...) and press search.", "Paste an RSS/Atom URL..."),
+    Section("IPTV", "LIVE TELEVISION", "Add an M3U playlist and watch channels in the app.", "Search channels...")
 )
 
 @Composable
 private fun LuniMediaCenter() {
-    var activeSection by rememberSaveable { mutableStateOf("HOME") }
-    var searchText by rememberSaveable { mutableStateOf("") }
-    val section = sections.first { it.label == activeSection }
+    var nowPlaying by remember { mutableStateOf<Playable?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        MainScreen { nowPlaying = it }
+        nowPlaying?.let { PlayerOverlay(it) { nowPlaying = null } }
+    }
+}
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = TerminalBackground
-    ) {
+private sealed interface UiState {
+    data object Idle : UiState
+    data object Loading : UiState
+    data class Done(val items: List<MediaResult>, val note: String? = null) : UiState
+    data class Failed(val message: String) : UiState
+}
+
+private suspend fun runSearch(section: String, q: String): UiState = try {
+    when (section) {
+        "YOUTUBE" -> UiState.Done(searchYouTube(q))
+        "MUSIC" -> UiState.Done(searchYouTube("$q audio", "MUSIC"))
+        "NEWS" -> UiState.Done(searchNews(q))
+        "RSS" ->
+            if (q.startsWith("http")) UiState.Done(fetchFeed(q))
+            else UiState.Failed("Paste a full feed URL starting with https://")
+        "IPTV" -> UiState.Failed("IPTV isn't built yet.")
+        else -> coroutineScope {
+            val yt = async { runCatching { searchYouTube(q) } }
+            val news = async { runCatching { searchNews(q) } }
+            val a = yt.await(); val b = news.await()
+            val items = (a.getOrNull().orEmpty().take(8)) + (b.getOrNull().orEmpty().take(8))
+            when {
+                items.isNotEmpty() ->
+                    UiState.Done(items, if (a.isFailure || b.isFailure) "Some sources failed to load." else null)
+                else -> UiState.Failed(
+                    (a.exceptionOrNull() ?: b.exceptionOrNull())?.message ?: "No results."
+                )
+            }
+        }
+    }
+} catch (e: Exception) {
+    UiState.Failed(e.message ?: "Something went wrong.")
+}
+
+@Composable
+private fun MainScreen(onPlay: (Playable) -> Unit) {
+    var active by rememberSaveable { mutableStateOf("HOME") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf("") }
+    var state by remember { mutableStateOf<UiState>(UiState.Idle) }
+    val section = sections.first { it.label == active }
+
+    LaunchedEffect(active, submitted) {
+        if (active == "REXA" || active == "IPTV" || submitted.isBlank()) { state = UiState.Idle; return@LaunchedEffect }
+        state = UiState.Loading
+        state = runSearch(active, submitted.trim())
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp)
         ) {
             Header()
-            Spacer(Modifier.height(18.dp))
-            SearchBox(
-                value = searchText,
-                onValueChange = { searchText = it }
-            )
+            Spacer(Modifier.height(14.dp))
+            if (active != "REXA" && active != "IPTV") {
+                SearchBox(text, section.placeholder, { text = it }, { submitted = text })
+                Spacer(Modifier.height(12.dp))
+            }
+            Tabs(active) { active = it }
             Spacer(Modifier.height(16.dp))
-            SectionNavigation(
-                activeSection = activeSection,
-                onSelect = { activeSection = it }
-            )
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = section.title,
-                color = TerminalGreen,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = section.description,
-                color = MutedGreen,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp
-            )
-            Spacer(Modifier.height(16.dp))
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(contentFor(activeSection, searchText)) { item ->
-                    InfoPanel(title = item.first, detail = item.second)
+            Text(section.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(section.hint, color = Muted, fontFamily = Mono, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            if (active == "REXA") RexaScreen(Modifier.weight(1f).fillMaxWidth(), onPlay)
+            else if (active == "IPTV") IptvScreen(Modifier.weight(1f).fillMaxWidth(), onPlay)
+            else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (val s = state) {
+                    UiState.Idle -> Message("Type something and press search.")
+                    UiState.Loading -> CircularProgressIndicator(
+                        color = Green, modifier = Modifier.align(Alignment.Center)
+                    )
+                    is UiState.Failed -> Message(s.message, Warn)
+                    is UiState.Done -> if (s.items.isEmpty()) Message("No results.") else
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            s.note?.let { item { Text(it, color = Warn, fontFamily = Mono, fontSize = 11.sp) } }
+                            items(s.items) { ResultCard(it, onPlay) }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "LUNI MEDIA CENTER  //  BUILD 0.1.0",
-                color = MutedGreen,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
         }
     }
+}
+
+@Composable
+private fun Message(text: String, color: Color = Muted) {
+    Text(text, color = color, fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp,
+        modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
 private fun Header() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "LUNI://MEDIA",
-                color = TerminalGreen,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Black,
-                fontSize = 24.sp
-            )
-            Text(
-                text = "MOBILE MEDIA CENTER",
-                color = MutedGreen,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                letterSpacing = 2.sp
-            )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("LUNI://MEDIA", color = Green, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = 22.sp)
+            Text("MOBILE MEDIA CENTER", color = Muted, fontFamily = Mono, fontSize = 10.sp, letterSpacing = 2.sp)
         }
-        Text(
-            text = "● ONLINE",
-            color = TerminalGreen,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp
-        )
+        Text("● ONLINE", color = Green, fontFamily = Mono, fontSize = 11.sp)
     }
 }
 
 @Composable
-private fun SearchBox(value: String, onValueChange: (String) -> Unit) {
+private fun SearchBox(value: String, placeholder: String, onChange: (String) -> Unit, onSearch: () -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val go = { keyboard?.hide(); onSearch() }
     Row(
-        modifier = Modifier
+        Modifier
             .fillMaxWidth()
-            .background(PanelBackground, RoundedCornerShape(8.dp))
-            .border(1.dp, BorderGreen, RoundedCornerShape(8.dp))
-            .padding(horizontal = 13.dp, vertical = 14.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(Panel)
+            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(">", color = TerminalGreen, fontFamily = FontFamily.Monospace)
-        Spacer(Modifier.padding(horizontal = 4.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(
-                    "Search all services...",
-                    color = MutedGreen,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                )
-            }
+        Text(">", color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, color = Muted, fontFamily = Mono, fontSize = 14.sp)
             BasicTextField(
                 value = value,
-                onValueChange = onValueChange,
+                onValueChange = onChange,
                 singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    color = TerminalGreen,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                ),
+                textStyle = TextStyle(color = Green, fontFamily = Mono, fontSize = 14.sp),
+                cursorBrush = SolidColor(Green),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { go() }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        Text("⌕", color = TerminalGreen, fontSize = 18.sp)
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Green)
+                .clickable { go() }
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) { Text("GO", color = Bg, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = 12.sp) }
     }
 }
 
 @Composable
-private fun SectionNavigation(activeSection: String, onSelect: (String) -> Unit) {
-    LazyColumn(
-        modifier = Modifier.height(46.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                sections.forEach { section ->
-                    val selected = activeSection == section.label
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                if (selected) TerminalGreen else PanelBackground,
-                                RoundedCornerShape(5.dp)
-                            )
-                            .border(1.dp, BorderGreen, RoundedCornerShape(5.dp))
-                            .clickable { onSelect(section.label) }
-                            .padding(horizontal = 10.dp, vertical = 9.dp)
-                    ) {
-                        Text(
-                            text = section.label,
-                            color = if (selected) TerminalBackground else MutedGreen,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
+private fun Tabs(active: String, onSelect: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        sections.forEach { s ->
+            val sel = s.label == active
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (sel) Green else Panel)
+                    .border(1.dp, if (sel) Green else Border, RoundedCornerShape(8.dp))
+                    .clickable { onSelect(s.label) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(s.label, color = if (sel) Bg else Muted, fontFamily = Mono,
+                    fontWeight = FontWeight.Bold, fontSize = 11.sp)
             }
         }
     }
 }
 
 @Composable
-private fun InfoPanel(title: String, detail: String) {
-    Column(
-        modifier = Modifier
+internal fun ResultCard(r: MediaResult, onPlay: (Playable) -> Unit) {
+    val ctx = LocalContext.current
+    Row(
+        Modifier
             .fillMaxWidth()
-            .background(PanelBackground, RoundedCornerShape(8.dp))
-            .border(1.dp, BorderGreen, RoundedCornerShape(8.dp))
-            .padding(15.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Panel)
+            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .clickable {
+                val pl = playableFor(r)
+                if (pl != null) onPlay(pl) else openExternal(ctx, r.url)
+            }
+            .padding(10.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Text(
-            text = title,
-            color = TerminalGreen,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = detail,
-            color = MutedGreen,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            lineHeight = 18.sp
-        )
-    }
-}
-
-private fun contentFor(section: String, search: String): List<Pair<String, String>> {
-    val query = search.trim()
-    if (query.isNotEmpty()) {
-        return listOf(
-            "SEARCH REQUEST" to "Universal search is being wired up. Your query: $query",
-            "COMING NEXT" to "Results from IPTV, RSS, YouTube, Music and News will appear here."
-        )
-    }
-
-    return when (section) {
-        "IPTV" -> listOf(
-            "PLAYLISTS" to "No playlists imported yet.",
-            "NEXT FEATURE" to "Import an M3U or M3U8 playlist, browse channel groups and save favorites."
-        )
-        "RSS" -> listOf(
-            "SUBSCRIPTIONS" to "No feeds added yet.",
-            "NEXT FEATURE" to "Add RSS or Atom feed URLs and browse the latest headlines."
-        )
-        "YOUTUBE" -> listOf(
-            "VIDEO SEARCH" to "YouTube search integration is not connected yet.",
-            "NOTE" to "Playback and search options will be implemented after the core app foundation."
-        )
-        "MUSIC" -> listOf(
-            "MUSIC SEARCH" to "Music discovery will have its own search and queue.",
-            "NOTE" to "External service support depends on each provider's available interfaces."
-        )
-        "NEWS" -> listOf(
-            "NEWS SEARCH" to "Search topics and discover RSS-based news sources.",
-            "NEXT FEATURE" to "Google News RSS search and saved topics."
-        )
-        else -> listOf(
-            "WELCOME" to "Luni Mobile Media Center is starting up.",
-            "IPTV" to "Import and organize live TV playlists.",
-            "RSS READER" to "Read feeds in a clean, distraction-free layout.",
-            "DISCOVERY" to "Search video, music and news from one place.",
-            "STATUS" to "Native Android foundation created. Feature modules are next."
-        )
+        if (r.thumb != null) {
+            AsyncImage(
+                model = r.thumb,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.width(112.dp).height(63.dp).clip(RoundedCornerShape(6.dp)).background(PanelHi)
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(r.kind, color = Muted, fontFamily = Mono, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(r.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (r.subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(r.subtitle, color = Muted, fontFamily = Mono, fontSize = 11.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
