@@ -52,6 +52,27 @@ object DashCache {
     var videos: List<MediaResult> = emptyList(); var videosAt = 0L
 }
 
+private val QUOTES = listOf(
+    "Small steps still move you forward.",
+    "Done is better than perfect.",
+    "Rest is part of the work.",
+    "You don't have to see the whole staircase. Just take the first step.",
+    "Make it work, then make it nice.",
+    "Today is a good day to build something.",
+    "Be kind to future you. Drink some water.",
+    "Progress, not perfection.",
+    "The best time to start was yesterday. The next best is now.",
+    "Curiosity is a superpower.",
+    "Sleep is a feature, not a bug.",
+    "One more bug fixed is one less bug.",
+    "Ship it, then improve it.",
+    "Take the break. The code will still be there.",
+    "Little by little, a little becomes a lot.",
+    "Stay hungry, stay kind.",
+    "Slow is smooth, smooth is fast.",
+    "Dream big, start small."
+)
+
 private data class WidgetDef(val id: String, val title: String, val defaultOn: Boolean)
 
 private val WIDGETS = listOf(
@@ -83,19 +104,25 @@ fun DashboardScreen(modifier: Modifier = Modifier, onPlay: (Playable) -> Unit, o
     var editing by remember { mutableStateOf(false) }
     val now = remember { LocalDateTime.now() }
     val greeting = when (now.hour) {
-        in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Up late?"
+        in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..20 -> "Good evening"; else -> "Good night"
     }
+    val name = Prefs.s("name", "Luni").ifBlank { "Luni" }
+    var quoteIdx by remember { mutableIntStateOf(LocalDate.now().dayOfYear) }
 
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(greeting, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("$greeting, $name", color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)), color = Muted, fontFamily = Mono, fontSize = 12.sp)
             }
             LChip("SHORTS ▶", selected = true) { onNavigate("SHORTS") }
             Spacer(Modifier.width(8.dp))
             LChip(if (editing) "DONE" else "✎ EDIT", selected = editing) { editing = !editing }
         }
+        if (!editing) Text(
+            "“${QUOTES[quoteIdx % QUOTES.size]}”", color = Muted, fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.fillMaxWidth().clickable { quoteIdx++ }
+        )
 
         if (editing) {
             Text("turn widgets on or off and move them up or down.", color = Muted, fontFamily = Mono, fontSize = 11.sp)

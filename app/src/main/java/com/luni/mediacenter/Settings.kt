@@ -60,6 +60,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     var city by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var interests by remember { mutableStateOf(Prefs.interests) }
+    var myName by remember { mutableStateOf(Prefs.s("name", "Luni")) }
     var lateStart by remember { mutableIntStateOf(Prefs.lateStart) }
     var lateEnd by remember { mutableIntStateOf(Prefs.lateEnd) }
 
@@ -92,6 +93,9 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     }
 
     Column(modifier.verticalScroll(rememberScrollState())) {
+        Label("YOUR NAME (DASHBOARD GREETING)")
+        LField(myName, "Luni", { myName = it; Prefs.put("name", it) }, {})
+
         Label("THEME")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PALETTES.forEach { p -> LChip(p.name, selected = theme == p.name) { theme = p.name; Prefs.theme = p.name; Theme.apply(p.name) } }
