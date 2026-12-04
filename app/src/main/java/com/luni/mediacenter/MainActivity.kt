@@ -39,6 +39,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -66,13 +70,6 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-internal val Bg = Color(0xFF070B09)
-internal val Panel = Color(0xFF0F1813)
-internal val PanelHi = Color(0xFF15231B)
-internal val Green = Color(0xFF70F0A0)
-internal val Muted = Color(0xFF8BAA96)
-internal val Border = Color(0xFF244634)
-internal val Warn = Color(0xFFFFB86B)
 internal val Mono = FontFamily.Monospace
 
 class MainActivity : ComponentActivity() {
@@ -82,16 +79,29 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DlStore.init(this)
         Prefs.init(this)
+        Theme.apply(Prefs.theme)
+        Reminders.seedIfNeeded()
+        Reminders.scheduleAll(this)
         // the recording notification (with its STOP button) needs this on Android 13+
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
+            val light = Theme.p.light
+            val view = LocalView.current
+            SideEffect {
+                // dark icons on light themes, light icons on dark ones
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = Bg, surface = Panel, primary = Green,
-                    onBackground = Green, onSurface = Green
+                colorScheme = if (light) lightColorScheme(
+                    background = Bg, surface = Panel, primary = Green, onBackground = Green, onSurface = Green
+                ) else darkColorScheme(
+                    background = Bg, surface = Panel, primary = Green, onBackground = Green, onSurface = Green
                 )
             ) { LuniMediaCenter() }
         }
@@ -101,26 +111,30 @@ class MainActivity : ComponentActivity() {
 private data class Section(val label: String, val title: String, val hint: String, val placeholder: String)
 
 private val sections = listOf(
-    Section("HOME", "SEARCH EVERYTHING", "Videos and headlines in one place.", "Search videos & news..."),
-    Section("REXA", "REXA", "Your pocket assistant. Ask her to find things.", ""),
-    Section("YOUTUBE", "VIDEO SEARCH", "Tap a result to open it in YouTube.", "Search YouTube..."),
+    Section("HOME", "DASHBOARD", "Your day at a glance.", ""),
+    Section("SHORTS", "SHORTS", "Swipe through short videos.", ""),
+    Section("YOUTUBE", "VIDEO SEARCH", "Tap a result to play it here.", "Search YouTube..."),
     Section("MUSIC", "MUSIC SEARCH", "Songs and mixes from YouTube.", "Search songs or artists..."),
-    Section("NEWS", "NEWS DESK", "Live headlines via Google News.", "Search news topics..."),
-    Section("RSS", "FEED READER", "Paste a feed URL (https://...) and press search.", "Paste an RSS/Atom URL..."),
+    Section("NEWS", "NEWS DESK", "Headlines from Google News, BBC, NPR and more.", ""),
     Section("IPTV", "LIVE TELEVISION", "Thousands of free channels. Tap ● to record one.", "Search channels..."),
+    Section("REXA", "REXA", "Your pocket assistant. Ask her to find things.", ""),
     Section("GRAB", "UNIVERSAL GRAB", "Paste any link to play, save or record it.", ""),
     Section("LIBRARY", "LIBRARY", "Your downloads and recordings.", ""),
-    Section("SETTINGS", "SETTINGS", "Quality, recording length and more.", "")
+    Section("SEARCH", "SEARCH EVERYTHING", "Videos and headlines in one place.", "Search videos & news..."),
+    Section("RSS", "FEED READER", "Paste a feed URL (https://...) and press search.", "Paste an RSS/Atom URL..."),
+    Section("SETTINGS", "SETTINGS", "Themes, weather, dashboard and more.", "")
 )
 
 /** Tabs that draw their own screen instead of the search box + result list. */
-private val customScreens = setOf("REXA", "IPTV", "GRAB", "LIBRARY", "SETTINGS")
+private val customScreens = setOf("HOME", "NEWS", "REXA", "IPTV", "GRAB", "LIBRARY", "SETTINGS")
 
 @Composable
 private fun LuniMediaCenter() {
     var nowPlaying by remember { mutableStateOf<Playable?>(null) }
+    var shorts by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        MainScreen { nowPlaying = it }
+        MainScreen({ nowPlaying = it }, { shorts = true })
+        if (shorts) ShortsOverlay { shorts = false }
         nowPlaying?.let { PlayerOverlay(it) { nowPlaying = null } }
     }
 }
@@ -159,8 +173,9 @@ private suspend fun runSearch(section: String, q: String): UiState = try {
 }
 
 @Composable
-private fun MainScreen(onPlay: (Playable) -> Unit) {
-    var active by rememberSaveable { mutableStateOf("HOME") }
+private fun MainScreen(onPlay: (Playable) -> Unit, onShorts: () -> Unit) {
+    var active by rememberSaveable { mutableStateOf(Prefs.startTab.takeIf { t -> sections.any { it.label == t } } ?: "HOME") }
+    fun nav(label: String) { if (label == "SHORTS") onShorts() else active = label }
     var text by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<UiState>(UiState.Idle) }
@@ -189,14 +204,18 @@ private fun MainScreen(onPlay: (Playable) -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
             val busy = DlStore.items.collectAsState().value.any { it.active }
-            Tabs(active, busy) { active = it }
+            Tabs(active, busy) { nav(it) }
             Spacer(Modifier.height(16.dp))
-            Text(section.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Spacer(Modifier.height(3.dp))
-            Text(section.hint, color = Muted, fontFamily = Mono, fontSize = 12.sp)
+            if (active != "HOME") {
+                Text(section.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(3.dp))
+                Text(section.hint, color = Muted, fontFamily = Mono, fontSize = 12.sp)
+            }
             Spacer(Modifier.height(12.dp))
             val fill = Modifier.weight(1f).fillMaxWidth()
-            if (active == "REXA") RexaScreen(fill, onPlay)
+            if (active == "HOME") DashboardScreen(fill, onPlay) { nav(it) }
+            else if (active == "NEWS") NewsScreen(fill, onPlay)
+            else if (active == "REXA") RexaScreen(fill, onPlay)
             else if (active == "IPTV") IptvScreen(fill, onPlay)
             else if (active == "GRAB") GrabScreen(fill, onPlay)
             else if (active == "LIBRARY") LibraryScreen(fill, onPlay)

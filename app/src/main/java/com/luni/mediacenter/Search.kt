@@ -167,3 +167,36 @@ suspend fun fetchFeed(url: String, kind: String = "RSS"): List<MediaResult> =
         }
         out.take(40)
     }
+
+// ---------- YouTube Shorts (short vertical-style clips, found by duration) ----------
+
+private fun durSeconds(t: String): Int =
+    t.split(":").mapNotNull { it.trim().toIntOrNull() }.fold(0) { a, b -> a * 60 + b }
+
+private fun scrapeShortsPage(url: String): List<MediaResult> {
+    val html = httpGet(url, youtube = true)
+    val marker = "var ytInitialData = "
+    val start = html.indexOf(marker)
+    if (start < 0) return emptyList()
+    val end = html.indexOf(";</script>", start).let { if (it < 0) html.length else it }
+    val data = JSONObject(JSONTokener(html.substring(start + marker.length, end)))
+    val videos = mutableListOf<JSONObject>()
+    collectVideos(data, videos)
+    return videos.mapNotNull { v ->
+        val id = v.optString("videoId").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val secs = durSeconds(v.text("lengthText"))
+        if (secs !in 1..70) return@mapNotNull null
+        MediaResult("SHORT", v.text("title"), v.text("ownerText"), "https://www.youtube.com/watch?v=$id",
+            "https://i.ytimg.com/vi/$id/hqdefault.jpg")
+    }
+}
+
+/** Clips of a minute or less for the SHORTS feed. */
+suspend fun searchShorts(query: String): List<MediaResult> = withContext(Dispatchers.IO) {
+    // sp=... is YouTube's "under 4 minutes" filter; we then keep only clips of 70 seconds or less
+    var out = runCatching { scrapeShortsPage("https://www.youtube.com/results?hl=en&sp=EgIYAQ%253D%253D&search_query=${enc("$query shorts")}") }
+        .getOrDefault(emptyList())
+    if (out.size < 5) out = out + runCatching { scrapeShortsPage("https://www.youtube.com/results?hl=en&search_query=${enc("$query #shorts")}") }
+        .getOrDefault(emptyList())
+    out.distinctBy { it.url }
+}

@@ -219,7 +219,7 @@ fun IptvScreen(modifier: Modifier = Modifier, onPlay: (Playable) -> Unit) {
                     items(shown) { ch ->
                         ChannelRow(
                             ch, ch.url in favs,
-                            onFav = { favs = if (ch.url in favs) favs - ch.url else favs + ch.url; Prefs.favs = favs },
+                            onFav = { favs = if (ch.url in favs) favs - ch.url else favs + ch.url; Prefs.favs = favs; Prefs.put("favname:${ch.url.hashCode()}", ch.name) },
                             onRec = { Dvr.start(ctx, ch.name, ch.url, DlMode.RECORD); toast(ctx, "recording ${ch.name}") },
                             onClick = { onPlay(Playable(ch.name, ch.url, "STREAM")) }
                         )

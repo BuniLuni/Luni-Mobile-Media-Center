@@ -1,6 +1,11 @@
 package com.luni.mediacenter
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.annotation.SuppressLint
 import android.webkit.WebChromeClient
@@ -14,6 +19,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,14 +36,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,61 +77,106 @@ fun openExternal(ctx: android.content.Context, url: String) {
     }
 }
 
+private fun Context.findActivity(): Activity? {
+    var c: Context = this
+    while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
+    return null
+}
+
+/** mode: 0 = follow the phone, 1 = force landscape (fullscreen), 2 = force portrait. */
+@Composable
+private fun OrientationEffects(mode: Int, full: Boolean) {
+    val ctx = LocalContext.current
+    DisposableEffect(mode) {
+        ctx.findActivity()?.requestedOrientation = when (mode) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose { }
+    }
+    DisposableEffect(full) {
+        val act = ctx.findActivity()
+        if (act != null && full) {
+            val c = WindowCompat.getInsetsController(act.window, act.window.decorView)
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (act != null && full) WindowCompat.getInsetsController(act.window, act.window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    // closing the player always hands rotation back to the phone
+    DisposableEffect(Unit) { onDispose { ctx.findActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
+}
+
 @Composable
 fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val dl by DlStore.items.collectAsState()
     val active = dl.firstOrNull { it.source == item.url && it.active }
-    BackHandler { onClose() }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                item.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            if (item.kind != "FILE") {
-                PlayerButton("OPEN IN APP") { openExternal(ctx, item.url) }
-                Spacer(Modifier.width(6.dp))
-            }
-            PlayerButton("CLOSE") { onClose() }
-        }
-        if (item.kind != "FILE") {
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (active != null) {
-                    val rec = active.mode == DlMode.RECORD
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var mode by remember { mutableIntStateOf(0) }
+    val full = mode == 1 || (mode == 0 && landscape)
+    OrientationEffects(mode, full)
+    fun toggleFull() { mode = if (full) 2 else 1 }
+    BackHandler { if (full) toggleFull() else onClose() }
+
+    Box(Modifier.fillMaxSize().background(if (full) androidx.compose.ui.graphics.Color.Black else Bg)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (full) Modifier else Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp))
+        ) {
+            if (!full) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        (if (rec) "● REC  " else "↓ SAVING  ") + fmtBytes(active.bytes) +
-                            if (!rec && active.total > 0) "  (${active.bytes * 100 / active.total}%)" else "",
-                        color = Rec, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp
+                        item.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
-                    PlayerButton(if (rec) "■ STOP & SAVE" else "CANCEL", Rec) { Dvr.stop(ctx, active.id) }
-                    PlayerButton("LIBRARY") { onClose() }
-                } else if (item.kind == "YT") {
-                    PlayerButton("↓ VIDEO") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "downloading…") }
-                    PlayerButton("↓ AUDIO") { Dvr.start(ctx, item.title, item.url, DlMode.AUDIO); toast(ctx, "downloading audio…") }
-                    PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording…") }
-                } else {
-                    PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording started") }
-                    PlayerButton("↓ SAVE") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "saving…") }
+                    Spacer(Modifier.width(8.dp))
+                    PlayerButton("⛶ FULL") { toggleFull() }
+                    Spacer(Modifier.width(6.dp))
+                    if (item.kind != "FILE") {
+                        PlayerButton("OPEN IN APP") { openExternal(ctx, item.url) }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    PlayerButton("CLOSE") { onClose() }
                 }
+                if (item.kind != "FILE") {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (active != null) {
+                            val rec = active.mode == DlMode.RECORD
+                            Text(
+                                (if (rec) "● REC  " else "↓ SAVING  ") + fmtBytes(active.bytes) +
+                                    if (!rec && active.total > 0) "  (${active.bytes * 100 / active.total}%)" else "",
+                                color = Rec, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp
+                            )
+                            PlayerButton(if (rec) "■ STOP & SAVE" else "CANCEL", Rec) { Dvr.stop(ctx, active.id) }
+                        } else if (item.kind == "YT") {
+                            PlayerButton("↓ VIDEO") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "downloading…") }
+                            PlayerButton("↓ AUDIO") { Dvr.start(ctx, item.title, item.url, DlMode.AUDIO); toast(ctx, "downloading audio…") }
+                            PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording…") }
+                        } else {
+                            PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording started") }
+                            PlayerButton("↓ SAVE") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "saving…") }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
+            // one call site for the player, so it keeps playing when switching between normal and fullscreen
+            val playerMod = if (full) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+            if (item.kind == "YT") YouTubePlayer(item.url, playerMod) else StreamPlayer(item.url, playerMod) { toggleFull() }
         }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            if (item.kind == "YT") YouTubePlayer(item.url) else StreamPlayer(item.url)
+        if (full) {
+            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { PlayerButton("✕ EXIT FULL") { toggleFull() } }
         }
     }
 }
@@ -137,10 +195,10 @@ private fun PlayerButton(label: String, tint: Color = Muted, onClick: () -> Unit
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun YouTubePlayer(url: String) {
+private fun YouTubePlayer(url: String, modifier: Modifier) {
     val id = url.substringAfter("v=").substringBefore("&")
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(10.dp)),
+        modifier = modifier,
         factory = { c ->
             WebView(c).apply {
                 setBackgroundColor(0xFF000000.toInt())
@@ -164,9 +222,10 @@ private fun YouTubePlayer(url: String) {
 }
 
 @Composable
-private fun StreamPlayer(url: String) {
+private fun StreamPlayer(url: String, modifier: Modifier, onToggleFull: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
+    val toggle by rememberUpdatedState(onToggleFull)
     val exo = remember(url) {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(url))
@@ -186,14 +245,20 @@ private fun StreamPlayer(url: String) {
             exo.release()
         }
     }
-    Column(Modifier.fillMaxWidth()) {
+    Box(modifier.background(androidx.compose.ui.graphics.Color.Black)) {
         AndroidView(
-            modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(10.dp)),
-            factory = { c -> PlayerView(c).apply { player = exo; useController = true } }
+            modifier = Modifier.fillMaxSize(),
+            factory = { c ->
+                PlayerView(c).apply {
+                    player = exo
+                    useController = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT   // scales to whatever size it's given
+                    setFullscreenButtonClickListener { toggle() }
+                }
+            }
         )
         error?.let {
-            Spacer(Modifier.height(10.dp))
-            Text(it, color = Warn, fontFamily = Mono, fontSize = 12.sp)
+            Text(it, color = Warn, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
         }
     }
 }

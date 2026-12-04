@@ -122,4 +122,28 @@ object Prefs {
     var activePlaylist: String
         get() = p?.getString("activePlaylist", "") ?: ""
         set(v) { p?.edit()?.putString("activePlaylist", v)?.apply() }
+
+    // ---- generic string/int access for newer features (theme, weather, widgets, reminders) ----
+    fun s(key: String, def: String = ""): String = p?.getString(key, def) ?: def
+    fun put(key: String, value: String) { p?.edit()?.putString(key, value)?.apply() }
+    fun i(key: String, def: Int): Int = p?.getInt(key, def) ?: def
+    fun putInt(key: String, value: Int) { p?.edit()?.putInt(key, value)?.apply() }
+
+    var theme: String get() = s("theme", "TERMINAL"); set(v) = put("theme", v)
+    var startTab: String get() = s("startTab", "HOME"); set(v) = put("startTab", v)
+    var newsTopic: String get() = s("newsTopic", "TOP"); set(v) = put("newsTopic", v)
+    /** Comma separated topics that feed the recommended videos widget and SHORTS. */
+    var interests: String get() = s("interests", "trending videos, music, technology"); set(v) = put("interests", v)
+    var wxName: String get() = s("wxName", "Pueblo, CO"); set(v) = put("wxName", v)
+    var wxLat: String get() = s("wxLat", "38.2544"); set(v) = put("wxLat", v)
+    var wxLon: String get() = s("wxLon", "-104.6091"); set(v) = put("wxLon", v)
+    /** "F" or "C" */
+    var wxUnit: String get() = s("wxUnit", "F"); set(v) = put("wxUnit", v)
+    /** Dashboard layout as "ID:1,ID:0,..." (1 = shown). Order = order on screen. */
+    var widgets: String get() = s("widgets", ""); set(v) = put("widgets", v)
+    var lateStart: Int get() = i("lateStart", 23); set(v) = putInt("lateStart", v)
+    var lateEnd: Int get() = i("lateEnd", 5); set(v) = putInt("lateEnd", v)
+    var notes: String get() = s("notes", ""); set(v) = put("notes", v)
+    var remindersJson: String get() = s("reminders", ""); set(v) = put("reminders", v)
+    var remindersSeeded: Boolean get() = s("remSeeded", "") == "1"; set(v) = put("remSeeded", if (v) "1" else "")
 }
