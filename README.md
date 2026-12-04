@@ -17,6 +17,17 @@ Native Android (Kotlin + Jetpack Compose) media app with a terminal look.
 - **SETTINGS**: YouTube download quality (360p / 720p / BEST HD merged on-device), max recording length,
   Wi-Fi only, cache and favorites reset.
 
+## Dashboard, shorts, themes
+- **HOME dashboard** with customizable widgets (✎ EDIT to turn on/off and reorder): weather (default Pueblo, CO),
+  news of the day, reminders, recordings, quick launch, favorite channels, scratchpad, clock and recommended videos.
+- **Weather** from Open-Meteo (no key). Change the city, use GPS, or switch °F/°C in SETTINGS.
+- **NEWS** tab: Top, Local (follows your weather city), U.S., World, Business, Tech, Science, Health, Sports,
+  Entertainment, BBC, NPR, The Verge, Ars Technica, Hacker News, plus search.
+- **Reminders**: timed daily notifications (two late-night nudges by default) and a late-night banner on the dashboard.
+- **SHORTS**: full-screen vertical feed, swipe up/down, tap to pause. No likes or comments. ↓ saves a clip.
+- **Players** now scale to the screen and have a fullscreen button; rotating the phone goes fullscreen too.
+- **Themes** in SETTINGS: Terminal, Amber, Cyber, Ocean, Rose, OLED, Paper (light).
+
 ## Limits
 - Encrypted (AES-128 / DRM) and fMP4-segment HLS streams can't be recorded yet.
 - YouTube extraction uses NewPipeExtractor; when YouTube changes things, bump the version in `app/build.gradle.kts`.
