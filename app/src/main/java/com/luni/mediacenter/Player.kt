@@ -10,6 +10,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +49,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
-/** Something the in-app player can play. kind = "YT" (YouTube video id in `url`'s v= param) or "STREAM" (direct/HLS url). */
+/** Something the in-app player can play. kind = "YT" (YouTube video id in `url`'s v= param), "STREAM" (direct/HLS url) or "FILE" (something saved in LIBRARY). */
 data class Playable(val title: String, val url: String, val kind: String)
 
 fun playableFor(r: MediaResult): Playable? =
@@ -62,6 +67,8 @@ fun openExternal(ctx: android.content.Context, url: String) {
 @Composable
 fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    val dl by DlStore.items.collectAsState()
+    val active = dl.firstOrNull { it.source == item.url && it.active }
     BackHandler { onClose() }
     Column(
         Modifier
@@ -77,9 +84,37 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            PlayerButton("OPEN IN APP") { openExternal(ctx, item.url) }
-            Spacer(Modifier.width(6.dp))
+            if (item.kind != "FILE") {
+                PlayerButton("OPEN IN APP") { openExternal(ctx, item.url) }
+                Spacer(Modifier.width(6.dp))
+            }
             PlayerButton("CLOSE") { onClose() }
+        }
+        if (item.kind != "FILE") {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (active != null) {
+                    val rec = active.mode == DlMode.RECORD
+                    Text(
+                        (if (rec) "● REC  " else "↓ SAVING  ") + fmtBytes(active.bytes) +
+                            if (!rec && active.total > 0) "  (${active.bytes * 100 / active.total}%)" else "",
+                        color = Rec, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp
+                    )
+                    PlayerButton(if (rec) "■ STOP & SAVE" else "CANCEL", Rec) { Dvr.stop(ctx, active.id) }
+                    PlayerButton("LIBRARY") { onClose() }
+                } else if (item.kind == "YT") {
+                    PlayerButton("↓ VIDEO") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "downloading…") }
+                    PlayerButton("↓ AUDIO") { Dvr.start(ctx, item.title, item.url, DlMode.AUDIO); toast(ctx, "downloading audio…") }
+                    PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording…") }
+                } else {
+                    PlayerButton("● RECORD", Rec) { Dvr.start(ctx, item.title, item.url, DlMode.RECORD); toast(ctx, "recording started") }
+                    PlayerButton("↓ SAVE") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "saving…") }
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -89,7 +124,7 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
 }
 
 @Composable
-private fun PlayerButton(label: String, onClick: () -> Unit) {
+private fun PlayerButton(label: String, tint: Color = Muted, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -97,7 +132,7 @@ private fun PlayerButton(label: String, onClick: () -> Unit) {
             .border(1.dp, Border, RoundedCornerShape(8.dp))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) { Text(label, color = Muted, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+    ) { Text(label, color = tint, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
 }
 
 @SuppressLint("SetJavaScriptEnabled")

@@ -1,11 +1,15 @@
 package com.luni.mediacenter
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,8 +76,16 @@ internal val Warn = Color(0xFFFFB86B)
 internal val Mono = FontFamily.Monospace
 
 class MainActivity : ComponentActivity() {
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DlStore.init(this)
+        Prefs.init(this)
+        // the recording notification (with its STOP button) needs this on Android 13+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
@@ -94,8 +107,14 @@ private val sections = listOf(
     Section("MUSIC", "MUSIC SEARCH", "Songs and mixes from YouTube.", "Search songs or artists..."),
     Section("NEWS", "NEWS DESK", "Live headlines via Google News.", "Search news topics..."),
     Section("RSS", "FEED READER", "Paste a feed URL (https://...) and press search.", "Paste an RSS/Atom URL..."),
-    Section("IPTV", "LIVE TELEVISION", "Add an M3U playlist and watch channels in the app.", "Search channels...")
+    Section("IPTV", "LIVE TELEVISION", "Thousands of free channels. Tap ● to record one.", "Search channels..."),
+    Section("GRAB", "UNIVERSAL GRAB", "Paste any link to play, save or record it.", ""),
+    Section("LIBRARY", "LIBRARY", "Your downloads and recordings.", ""),
+    Section("SETTINGS", "SETTINGS", "Quality, recording length and more.", "")
 )
+
+/** Tabs that draw their own screen instead of the search box + result list. */
+private val customScreens = setOf("REXA", "IPTV", "GRAB", "LIBRARY", "SETTINGS")
 
 @Composable
 private fun LuniMediaCenter() {
@@ -121,7 +140,6 @@ private suspend fun runSearch(section: String, q: String): UiState = try {
         "RSS" ->
             if (q.startsWith("http")) UiState.Done(fetchFeed(q))
             else UiState.Failed("Paste a full feed URL starting with https://")
-        "IPTV" -> UiState.Failed("IPTV isn't built yet.")
         else -> coroutineScope {
             val yt = async { runCatching { searchYouTube(q) } }
             val news = async { runCatching { searchNews(q) } }
@@ -149,7 +167,7 @@ private fun MainScreen(onPlay: (Playable) -> Unit) {
     val section = sections.first { it.label == active }
 
     LaunchedEffect(active, submitted) {
-        if (active == "REXA" || active == "IPTV" || submitted.isBlank()) { state = UiState.Idle; return@LaunchedEffect }
+        if (active in customScreens || submitted.isBlank()) { state = UiState.Idle; return@LaunchedEffect }
         state = UiState.Loading
         state = runSearch(active, submitted.trim())
     }
@@ -166,18 +184,23 @@ private fun MainScreen(onPlay: (Playable) -> Unit) {
         ) {
             Header()
             Spacer(Modifier.height(14.dp))
-            if (active != "REXA" && active != "IPTV") {
+            if (active !in customScreens) {
                 SearchBox(text, section.placeholder, { text = it }, { submitted = text })
                 Spacer(Modifier.height(12.dp))
             }
-            Tabs(active) { active = it }
+            val busy = DlStore.items.collectAsState().value.any { it.active }
+            Tabs(active, busy) { active = it }
             Spacer(Modifier.height(16.dp))
             Text(section.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.height(3.dp))
             Text(section.hint, color = Muted, fontFamily = Mono, fontSize = 12.sp)
             Spacer(Modifier.height(12.dp))
-            if (active == "REXA") RexaScreen(Modifier.weight(1f).fillMaxWidth(), onPlay)
-            else if (active == "IPTV") IptvScreen(Modifier.weight(1f).fillMaxWidth(), onPlay)
+            val fill = Modifier.weight(1f).fillMaxWidth()
+            if (active == "REXA") RexaScreen(fill, onPlay)
+            else if (active == "IPTV") IptvScreen(fill, onPlay)
+            else if (active == "GRAB") GrabScreen(fill, onPlay)
+            else if (active == "LIBRARY") LibraryScreen(fill, onPlay)
+            else if (active == "SETTINGS") SettingsScreen(fill)
             else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (val s = state) {
                     UiState.Idle -> Message("Type something and press search.")
@@ -257,7 +280,7 @@ private fun SearchBox(value: String, placeholder: String, onChange: (String) -> 
 }
 
 @Composable
-private fun Tabs(active: String, onSelect: (String) -> Unit) {
+private fun Tabs(active: String, busy: Boolean, onSelect: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         sections.forEach { s ->
             val sel = s.label == active
@@ -269,7 +292,8 @@ private fun Tabs(active: String, onSelect: (String) -> Unit) {
                     .clickable { onSelect(s.label) }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Text(s.label, color = if (sel) Bg else Muted, fontFamily = Mono,
+                val dot = s.label == "LIBRARY" && busy
+                Text(if (dot) "LIBRARY ●" else s.label, color = if (sel) Bg else if (dot) Rec else Muted, fontFamily = Mono,
                     fontWeight = FontWeight.Bold, fontSize = 11.sp)
             }
         }
@@ -310,6 +334,17 @@ internal fun ResultCard(r: MediaResult, onPlay: (Playable) -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Text(r.subtitle, color = Muted, fontFamily = Mono, fontSize = 11.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (r.url.contains("youtube.com/watch?v=")) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val first = if (r.kind == "MUSIC") DlMode.AUDIO else DlMode.VIDEO
+                    val second = if (first == DlMode.AUDIO) DlMode.VIDEO else DlMode.AUDIO
+                    fun label(m: DlMode) = if (m == DlMode.AUDIO) "↓ AUDIO" else "↓ VIDEO"
+                    LChip(label(first), selected = true) { Dvr.start(ctx, r.title, r.url, first); toast(ctx, "added to LIBRARY") }
+                    LChip(label(second)) { Dvr.start(ctx, r.title, r.url, second); toast(ctx, "added to LIBRARY") }
+                    LChip("● REC", tint = Rec) { Dvr.start(ctx, r.title, r.url, DlMode.RECORD); toast(ctx, "recording…") }
+                }
             }
         }
     }
