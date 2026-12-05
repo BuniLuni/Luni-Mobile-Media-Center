@@ -49,3 +49,10 @@ Native Android (Kotlin + Jetpack Compose) media app with a terminal look.
 - Recordings are capped at 4 hours (Android limits long background data services).
 
 Build: push to `main`; the GitHub Actions workflow builds the APK.
+
+## YouTube music in the radio player + custom app icon
+- **MUSIC** results now play in the same background audio player as the radio (lock-screen controls, mini bar on every
+  tab, sleep timer, seek bar, ⏪10 / 10⏩, ↓ AUDIO, save). Any YouTube video also has a **🎧 AUDIO ONLY** button in the
+  video player that hands it over to that audio player.
+- **SETTINGS → APP ICON**: pick any image and it's added to your home screen as an icon that opens the app (Android
+  can't change the real launcher icon of an installed app). Pick again to update it, RESET to go back to the default.
