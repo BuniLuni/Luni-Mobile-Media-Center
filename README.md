@@ -28,6 +28,21 @@ Native Android (Kotlin + Jetpack Compose) media app with a terminal look.
 - **Players** now scale to the screen and have a fullscreen button; rotating the phone goes fullscreen too.
 - **Themes** in SETTINGS: Terminal, Amber, Cyber, Ocean, Rose, OLED, Paper (light).
 
+## More media + styles
+- **Interface style** in SETTINGS: TERMINAL (monospace, sharp) or MODERN (rounded, clean font, bottom nav bar). 10 color themes.
+- **PODCASTS**: search the iTunes directory, browse episodes, play or download them.
+- **RADIO**: thousands of live stations by genre or name (radio-browser.info). Play, save or record.
+- **SAVED**: watch/listen later, recently played, and open any audio/video file from the phone.
+- **Player extras**: save, playback speed, sleep timer (15/30/60 min), fullscreen.
+
+## Radio player + home screen widgets
+- **RADIO** has its own player: now-playing card with the current song (when the station sends it), animated
+  equalizer, pause/stop, record, save and sleep timer. It plays in the background with lock-screen controls and
+  a mini player bar on every tab.
+- **Home screen widgets** (long-press home screen -> Widgets -> Luni): Weather (greeting + forecast),
+  Radio controller, and Quick launch. They follow your color theme.
+- **More dashboard widgets** (turn on with EDIT): Radio, Sun & Moon, Time progress, To-do list, Water tracker.
+
 ## Limits
 - Encrypted (AES-128 / DRM) and fMP4-segment HLS streams can't be recorded yet.
 - YouTube extraction uses NewPipeExtractor; when YouTube changes things, bump the version in `app/build.gradle.kts`.
