@@ -14,6 +14,7 @@
         android:allowBackup="true"
         android:usesCleartextTraffic="true"
         android:label="Luni Media Center"
+        android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
