@@ -429,7 +429,7 @@ private fun RadioDashWidget(onNavigate: (String) -> Unit) {
             Equalizer(s.playing, Modifier.height(28.dp).padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(st.name, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(s.song ?: if (s.station == null) "last station" else if (s.buffering) "buffering…" else if (s.playing) "live" else "paused",
+                Text(s.song ?: if (s.station == null) "last station" else statusOf(s),
                     color = Muted, fontFamily = Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             LChip(if (s.playing || s.buffering) "⏸" else "▶", selected = true) { RadioPlayer.toggle(ctx) }

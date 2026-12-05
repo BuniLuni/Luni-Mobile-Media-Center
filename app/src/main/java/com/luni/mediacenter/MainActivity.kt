@@ -150,8 +150,14 @@ private val customScreens = setOf("HOME", "NEWS", "PODCASTS", "RADIO", "SAVED", 
 private fun LuniMediaCenter() {
     var nowPlaying by remember { mutableStateOf<Playable?>(null) }
     var shorts by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    // YouTube music (kind "YTA") goes to the same background audio player as the radio; everything else opens the video player
+    val play: (Playable) -> Unit = { p ->
+        if (p.kind == "YTA") { RadioPlayer.play(ctx, ytStation(p)); toast(ctx, "playing in the audio player") }
+        else nowPlaying = p
+    }
     Box(Modifier.fillMaxSize()) {
-        MainScreen({ nowPlaying = it }, { shorts = true })
+        MainScreen(play, { shorts = true })
         if (shorts) ShortsOverlay { shorts = false }
         nowPlaying?.let { PlayerOverlay(it) { nowPlaying = null } }
     }

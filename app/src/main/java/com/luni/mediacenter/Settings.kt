@@ -7,28 +7,38 @@ import android.location.Geocoder
 import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +99,14 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    var iconVer by remember { mutableLongStateOf(if (AppIcon.has(ctx)) AppIcon.version(ctx) else 0L) }
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            if (AppIcon.import(ctx, uri)) { iconVer = AppIcon.version(ctx); toast(ctx, AppIcon.pin(ctx)) }
+            else toast(ctx, "couldn't read that image")
+        }
+    }
+
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) useGps() else toast(ctx, "location permission denied")
     }
@@ -111,6 +129,23 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PALETTES.forEach { p -> LChip(p.name, selected = theme == p.name) { theme = p.name; Prefs.theme = p.name; Theme.apply(p.name); refreshHomeWidgets(ctx) } }
         }
+
+        Label("APP ICON")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(64.dp).clip(rad(14)).background(PanelHi), contentAlignment = Alignment.Center) {
+                if (iconVer > 0L) AsyncImage(AppIcon.file(ctx), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Text("▶", color = Green, fontSize = 26.sp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LChip("🖼 CHOOSE IMAGE", selected = true) { pickIcon.launch("image/*") }
+                    if (iconVer > 0L) LChip("📌 ADD TO HOME") { toast(ctx, AppIcon.pin(ctx)) }
+                    if (iconVer > 0L) LChip("RESET", tint = Warn) { AppIcon.reset(ctx); iconVer = 0L; toast(ctx, "icon reset") }
+                }
+            }
+        }
+        Note("android doesn't let an app swap its own launcher icon, so this adds a home-screen icon with your image that opens the app. it's cropped to a square, so keep the main part centered. to hide the original icon, long-press it and remove it from the home screen.")
 
         Label("OPEN THE APP ON")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -111,7 +111,7 @@ private fun SavedRow(p: Playable, onPlay: (Playable) -> Unit, onRemove: (() -> U
     ) {
         Column(Modifier.weight(1f)) {
             Text(p.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(when (p.kind) { "YT" -> "YouTube"; "FILE" -> "file"; else -> "stream" }, color = Muted, fontFamily = Mono, fontSize = 10.sp)
+            Text(when (p.kind) { "YT" -> "YouTube"; "YTA" -> "YouTube audio"; "FILE" -> "file"; else -> "stream" }, color = Muted, fontFamily = Mono, fontSize = 10.sp)
         }
         if (onSave != null) Text("🔖", fontSize = 18.sp, modifier = Modifier.clickable { onSave() }.padding(horizontal = 8.dp))
         if (onRemove != null) Text("✕", color = Warn, fontSize = 16.sp, modifier = Modifier.clickable { onRemove() }.padding(horizontal = 8.dp))

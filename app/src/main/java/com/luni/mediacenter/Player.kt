@@ -68,7 +68,7 @@ import androidx.media3.ui.PlayerView
 data class Playable(val title: String, val url: String, val kind: String)
 
 fun playableFor(r: MediaResult): Playable? =
-    if (r.url.contains("youtube.com/watch?v=")) Playable(r.title, r.url, "YT") else null
+    if (r.url.contains("youtube.com/watch?v=")) Playable(r.title, r.url, if (r.kind == "MUSIC") "YTA" else "YT") else null
 
 fun playableForUrl(url: String, title: String = "Now playing"): Playable? =
     if (url.contains("youtube.com/watch?v=")) Playable(title, url, "YT") else null
@@ -166,6 +166,9 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
                         }
                         if (item.kind != "YT") PlayerButton("⏩ ${if (speed == 1f) "1" else speed.toString().removeSuffix(".0")}x") {
                             speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
+                        }
+                        if (item.kind == "YT") PlayerButton("🎧 AUDIO ONLY", Green) {
+                            RadioPlayer.play(ctx, ytStation(item)); onClose()
                         }
                         if (active != null) {
                             val rec = active.mode == DlMode.RECORD
