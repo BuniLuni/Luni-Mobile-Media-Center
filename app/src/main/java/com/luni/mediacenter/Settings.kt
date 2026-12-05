@@ -51,6 +51,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var theme by remember { mutableStateOf(Prefs.theme) }
+    var style by remember { mutableStateOf(Prefs.s("style", "TERMINAL")) }
     var start by remember { mutableStateOf(Prefs.startTab) }
     var vq by remember { mutableStateOf(Prefs.videoQuality) }
     var rec by remember { mutableIntStateOf(Prefs.recMinutes.let { if (it <= 0) 240 else it }) }
@@ -66,7 +67,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 
     fun setPlace(name: String, lat: Double, lon: Double) {
         Prefs.wxName = name; Prefs.wxLat = lat.toString(); Prefs.wxLon = lon.toString()
-        DashCache.wx = null; place = name; results = emptyList()
+        DashCache.wx = null; place = name; results = emptyList(); refreshHomeWidgets(ctx)
     }
 
     fun useGps() {
@@ -96,14 +97,24 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         Label("YOUR NAME (DASHBOARD GREETING)")
         LField(myName, "Luni", { myName = it; Prefs.put("name", it) }, {})
 
-        Label("THEME")
+        Label("HOME SCREEN WIDGETS")
+        Note("long-press your home screen → Widgets → Luni. pick Weather (greeting + forecast), Radio (play/pause/stop) or Quick launch (jump straight to a tab). they use your color theme.")
+
+        Label("INTERFACE STYLE")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LChip("TERMINAL", selected = style == "TERMINAL") { style = "TERMINAL"; Prefs.put("style", style); Theme.applyStyle(style) }
+            LChip("MODERN", selected = style == "MODERN") { style = "MODERN"; Prefs.put("style", style); Theme.applyStyle(style) }
+        }
+        Note("terminal = monospace and sharp corners. modern = rounded cards, clean font and a bottom navigation bar.")
+
+        Label("COLOR THEME")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PALETTES.forEach { p -> LChip(p.name, selected = theme == p.name) { theme = p.name; Prefs.theme = p.name; Theme.apply(p.name) } }
+            PALETTES.forEach { p -> LChip(p.name, selected = theme == p.name) { theme = p.name; Prefs.theme = p.name; Theme.apply(p.name); refreshHomeWidgets(ctx) } }
         }
 
         Label("OPEN THE APP ON")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("HOME", "NEWS", "YOUTUBE", "MUSIC", "IPTV", "LIBRARY").forEach { t -> LChip(t, selected = start == t) { start = t; Prefs.startTab = t } }
+            listOf("HOME", "NEWS", "PODCASTS", "RADIO", "YOUTUBE", "MUSIC", "IPTV", "LIBRARY").forEach { t -> LChip(t, selected = start == t) { start = t; Prefs.startTab = t } }
         }
 
         Label("WEATHER LOCATION")

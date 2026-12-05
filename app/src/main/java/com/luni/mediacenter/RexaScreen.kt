@@ -153,9 +153,9 @@ private fun Bubble(m: ChatMsg, onPlay: (Playable) -> Unit) {
         Box(
             Modifier
                 .widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(rad(14))
                 .background(if (m.fromUser) Green else Panel)
-                .border(1.dp, if (m.fromUser) Green else Border, RoundedCornerShape(14.dp))
+                .border(1.dp, if (m.fromUser) Green else Border, rad(14))
                 .padding(horizontal = 13.dp, vertical = 10.dp)
         ) {
             Text(m.text, color = if (m.fromUser) Bg else Green, fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp)
@@ -168,9 +168,9 @@ private fun Bubble(m: ChatMsg, onPlay: (Playable) -> Unit) {
 private fun Chip(label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rad(8))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(8.dp))
+            .border(1.dp, Border, rad(8))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) { Text(label, color = Muted, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
@@ -198,9 +198,9 @@ private fun ChatInput(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .border(1.dp, Border, rad(10))
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -222,7 +222,7 @@ private fun ChatInput(
         Spacer(Modifier.width(10.dp))
         Box(
             Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(rad(6))
                 .background(if (enabled) Green else Border)
                 .clickable(enabled = enabled) { onSend() }
                 .padding(horizontal = 10.dp, vertical = 5.dp)

@@ -70,16 +70,22 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-internal val Mono = FontFamily.Monospace
 
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        Nav.tab = intent.getStringExtra("tab")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DlStore.init(this)
         Prefs.init(this)
         Theme.apply(Prefs.theme)
+        Nav.tab = intent?.getStringExtra("tab")
+        Theme.applyStyle(Prefs.s("style", "TERMINAL"))
         Reminders.seedIfNeeded()
         Reminders.scheduleAll(this)
         // the recording notification (with its STOP button) needs this on Android 13+
@@ -108,17 +114,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Lets home screen widgets ask the app to jump to a tab. */
+object Nav { var tab by mutableStateOf<String?>(null) }
+
 private data class Section(val label: String, val title: String, val hint: String, val placeholder: String)
 
 private val sections = listOf(
     Section("HOME", "DASHBOARD", "Your day at a glance.", ""),
     Section("SHORTS", "SHORTS", "Swipe through short videos.", ""),
+    Section("PODCASTS", "PODCASTS", "Search millions of shows. Play or download episodes.", ""),
+    Section("RADIO", "INTERNET RADIO", "Live stations from around the world. Tap ● to record.", ""),
     Section("YOUTUBE", "VIDEO SEARCH", "Tap a result to play it here.", "Search YouTube..."),
     Section("MUSIC", "MUSIC SEARCH", "Songs and mixes from YouTube.", "Search songs or artists..."),
     Section("NEWS", "NEWS DESK", "Headlines from Google News, BBC, NPR and more.", ""),
     Section("IPTV", "LIVE TELEVISION", "Thousands of free channels. Tap ● to record one.", "Search channels..."),
     Section("REXA", "REXA", "Your pocket assistant. Ask her to find things.", ""),
     Section("GRAB", "UNIVERSAL GRAB", "Paste any link to play, save or record it.", ""),
+    Section("SAVED", "SAVED & HISTORY", "Watch later, recently played, and your own files.", ""),
     Section("LIBRARY", "LIBRARY", "Your downloads and recordings.", ""),
     Section("SEARCH", "SEARCH EVERYTHING", "Videos and headlines in one place.", "Search videos & news..."),
     Section("RSS", "FEED READER", "Paste a feed URL (https://...) and press search.", "Paste an RSS/Atom URL..."),
@@ -126,7 +138,13 @@ private val sections = listOf(
 )
 
 /** Tabs that draw their own screen instead of the search box + result list. */
-private val customScreens = setOf("HOME", "NEWS", "REXA", "IPTV", "GRAB", "LIBRARY", "SETTINGS")
+private val ICONS = mapOf(
+    "HOME" to "🏠", "SHORTS" to "🎬", "PODCASTS" to "🎙️", "RADIO" to "📻", "YOUTUBE" to "▶️", "MUSIC" to "🎵",
+    "NEWS" to "📰", "IPTV" to "📺", "REXA" to "✨", "GRAB" to "🔗", "SAVED" to "🔖", "LIBRARY" to "📁",
+    "SEARCH" to "🔍", "RSS" to "📡", "SETTINGS" to "⚙️"
+)
+
+private val customScreens = setOf("HOME", "NEWS", "PODCASTS", "RADIO", "SAVED", "REXA", "IPTV", "GRAB", "LIBRARY", "SETTINGS")
 
 @Composable
 private fun LuniMediaCenter() {
@@ -176,6 +194,7 @@ private suspend fun runSearch(section: String, q: String): UiState = try {
 private fun MainScreen(onPlay: (Playable) -> Unit, onShorts: () -> Unit) {
     var active by rememberSaveable { mutableStateOf(Prefs.startTab.takeIf { t -> sections.any { it.label == t } } ?: "HOME") }
     fun nav(label: String) { if (label == "SHORTS") onShorts() else active = label }
+    LaunchedEffect(Nav.tab) { Nav.tab?.let { t -> if (sections.any { it.label == t }) nav(t); Nav.tab = null } }
     var text by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<UiState>(UiState.Idle) }
@@ -204,8 +223,10 @@ private fun MainScreen(onPlay: (Playable) -> Unit, onShorts: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
             val busy = DlStore.items.collectAsState().value.any { it.active }
-            Tabs(active, busy) { nav(it) }
-            Spacer(Modifier.height(16.dp))
+            if (!Theme.modern) {
+                Tabs(active, busy) { nav(it) }
+                Spacer(Modifier.height(16.dp))
+            }
             if (active != "HOME") {
                 Text(section.title, color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Spacer(Modifier.height(3.dp))
@@ -215,6 +236,9 @@ private fun MainScreen(onPlay: (Playable) -> Unit, onShorts: () -> Unit) {
             val fill = Modifier.weight(1f).fillMaxWidth()
             if (active == "HOME") DashboardScreen(fill, onPlay) { nav(it) }
             else if (active == "NEWS") NewsScreen(fill, onPlay)
+            else if (active == "PODCASTS") PodcastsScreen(fill, onPlay)
+            else if (active == "RADIO") RadioScreen(fill, onPlay)
+            else if (active == "SAVED") SavedScreen(fill, onPlay)
             else if (active == "REXA") RexaScreen(fill, onPlay)
             else if (active == "IPTV") IptvScreen(fill, onPlay)
             else if (active == "GRAB") GrabScreen(fill, onPlay)
@@ -238,6 +262,12 @@ private fun MainScreen(onPlay: (Playable) -> Unit, onShorts: () -> Unit) {
                         }
                 }
             }
+            if (active != "RADIO") { Spacer(Modifier.height(8.dp)); MiniRadio { nav("RADIO") } }
+            if (Theme.modern) {
+                Spacer(Modifier.height(8.dp))
+                BottomTabs(active, DlStore.items.collectAsState().value.any { it.active }) { nav(it) }
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }
@@ -250,6 +280,13 @@ private fun Message(text: String, color: Color = Muted) {
 
 @Composable
 private fun Header() {
+    if (Theme.modern) {
+        Column(Modifier.fillMaxWidth()) {
+            Text("Luni", color = Green, fontWeight = FontWeight.Black, fontSize = 28.sp)
+            Text("media center", color = Muted, fontSize = 12.sp)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("LUNI://MEDIA", color = Green, fontFamily = Mono, fontWeight = FontWeight.Black, fontSize = 22.sp)
@@ -266,13 +303,13 @@ private fun SearchBox(value: String, placeholder: String, onChange: (String) -> 
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .border(1.dp, Border, rad(10))
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(">", color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold)
+        Text(if (Theme.modern) "🔍" else ">", color = Green, fontFamily = Mono, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, color = Muted, fontFamily = Mono, fontSize = 14.sp)
@@ -290,7 +327,7 @@ private fun SearchBox(value: String, placeholder: String, onChange: (String) -> 
         Spacer(Modifier.width(10.dp))
         Box(
             Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(rad(6))
                 .background(Green)
                 .clickable { go() }
                 .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -305,9 +342,9 @@ private fun Tabs(active: String, busy: Boolean, onSelect: (String) -> Unit) {
             val sel = s.label == active
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(rad(8))
                     .background(if (sel) Green else Panel)
-                    .border(1.dp, if (sel) Green else Border, RoundedCornerShape(8.dp))
+                    .border(1.dp, if (sel) Green else Border, rad(8))
                     .clickable { onSelect(s.label) }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
@@ -320,14 +357,37 @@ private fun Tabs(active: String, busy: Boolean, onSelect: (String) -> Unit) {
 }
 
 @Composable
+private fun BottomTabs(active: String, busy: Boolean, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(rad(14)).background(Panel).border(1.dp, Border, rad(14))
+            .horizontalScroll(rememberScrollState()).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        sections.forEach { s ->
+            val sel = s.label == active
+            Column(
+                Modifier.clip(rad(10)).background(if (sel) PanelHi else Color.Transparent)
+                    .clickable { onSelect(s.label) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(ICONS[s.label] ?: "•", fontSize = 18.sp)
+                val dot = s.label == "LIBRARY" && busy
+                Text(s.label.lowercase().replaceFirstChar { it.uppercase() } + if (dot) " ●" else "",
+                    color = if (sel) Green else if (dot) Rec else Muted, fontSize = 10.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ResultCard(r: MediaResult, onPlay: (Playable) -> Unit) {
     val ctx = LocalContext.current
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .border(1.dp, Border, rad(10))
             .clickable {
                 val pl = playableFor(r)
                 if (pl != null) onPlay(pl) else openExternal(ctx, r.url)
@@ -340,7 +400,7 @@ internal fun ResultCard(r: MediaResult, onPlay: (Playable) -> Unit) {
                 model = r.thumb,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.width(112.dp).height(63.dp).clip(RoundedCornerShape(6.dp)).background(PanelHi)
+                modifier = Modifier.width(112.dp).height(63.dp).clip(rad(6)).background(PanelHi)
             )
             Spacer(Modifier.width(10.dp))
         }

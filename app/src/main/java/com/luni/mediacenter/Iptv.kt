@@ -235,14 +235,14 @@ private fun ChannelRow(ch: Channel, fav: Boolean, onFav: () -> Unit, onRec: () -
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .border(1.dp, Border, rad(10))
             .clickable { onClick() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(48.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(PanelHi)) {
+        Box(Modifier.width(48.dp).height(48.dp).clip(rad(6)).background(PanelHi)) {
             if (ch.logo != null) AsyncImage(ch.logo, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
         Spacer(Modifier.width(12.dp))

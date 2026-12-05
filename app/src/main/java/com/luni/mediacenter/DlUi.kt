@@ -82,9 +82,9 @@ internal fun normalizeYt(url: String): String {
 internal fun LChip(label: String, selected: Boolean = false, tint: Color = Muted, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rad(8))
             .background(if (selected) Green else Panel)
-            .border(1.dp, if (selected) Green else Border, RoundedCornerShape(8.dp))
+            .border(1.dp, if (selected) Green else Border, rad(8))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) { Text(label, color = if (selected) Bg else tint, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
@@ -95,9 +95,9 @@ internal fun LField(value: String, placeholder: String, onChange: (String) -> Un
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
+            .border(1.dp, Border, rad(10))
             .padding(horizontal = 14.dp, vertical = 13.dp)
     ) {
         if (value.isEmpty()) Text(placeholder, color = Muted, fontFamily = Mono, fontSize = 14.sp)
@@ -173,9 +173,9 @@ private fun LibRow(it: DlItem, now: Long, onPlay: (Playable) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rad(10))
             .background(Panel)
-            .border(1.dp, if (it.state == DlState.RUNNING && recording) Rec else Border, RoundedCornerShape(10.dp))
+            .border(1.dp, if (it.state == DlState.RUNNING && recording) Rec else Border, rad(10))
             .padding(10.dp)
     ) {
         Text(tag, color = if (it.state == DlState.FAILED) Warn else Muted, fontFamily = Mono, fontSize = 9.sp, letterSpacing = 1.5.sp)

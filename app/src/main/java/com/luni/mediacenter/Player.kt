@@ -12,6 +12,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -117,6 +119,11 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
     val active = dl.firstOrNull { it.source == item.url && it.active }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var mode by remember { mutableIntStateOf(0) }
+    var sleepMin by remember { mutableIntStateOf(0) }
+    var speed by remember { mutableStateOf(1f) }
+    var saved by remember(item.url) { mutableStateOf(Saved.has("saved", item.url)) }
+    LaunchedEffect(item.url) { if (item.kind != "FILE") Saved.add("history", item) }
+    LaunchedEffect(sleepMin) { if (sleepMin > 0) { delay(sleepMin * 60_000L); onClose() } }
     val full = mode == 1 || (mode == 0 && landscape)
     OrientationEffects(mode, full)
     fun toggleFull() { mode = if (full) 2 else 1 }
@@ -143,13 +150,23 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
                     }
                     PlayerButton("CLOSE") { onClose() }
                 }
-                if (item.kind != "FILE") {
+                run {
                     Spacer(Modifier.height(10.dp))
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        PlayerButton(if (saved) "🔖 SAVED" else "🔖 SAVE", if (saved) Green else Muted) {
+                            if (saved) Saved.remove("saved", item.url) else Saved.add("saved", item)
+                            saved = !saved
+                        }
+                        PlayerButton(if (sleepMin == 0) "💤 SLEEP" else "💤 ${sleepMin}m", if (sleepMin == 0) Muted else Green) {
+                            sleepMin = when (sleepMin) { 0 -> 15; 15 -> 30; 30 -> 60; else -> 0 }
+                        }
+                        if (item.kind != "YT") PlayerButton("⏩ ${if (speed == 1f) "1" else speed.toString().removeSuffix(".0")}x") {
+                            speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
+                        }
                         if (active != null) {
                             val rec = active.mode == DlMode.RECORD
                             Text(
@@ -158,6 +175,8 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
                                 color = Rec, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp
                             )
                             PlayerButton(if (rec) "■ STOP & SAVE" else "CANCEL", Rec) { Dvr.stop(ctx, active.id) }
+                        } else if (item.kind == "FILE") {
+                            // nothing to record or download for a file that's already saved
                         } else if (item.kind == "YT") {
                             PlayerButton("↓ VIDEO") { Dvr.start(ctx, item.title, item.url, DlMode.VIDEO); toast(ctx, "downloading…") }
                             PlayerButton("↓ AUDIO") { Dvr.start(ctx, item.title, item.url, DlMode.AUDIO); toast(ctx, "downloading audio…") }
@@ -172,8 +191,8 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
             }
             // one call site for the player, so it keeps playing when switching between normal and fullscreen
             val playerMod = if (full) Modifier.fillMaxSize()
-            else Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
-            if (item.kind == "YT") YouTubePlayer(item.url, playerMod) else StreamPlayer(item.url, playerMod) { toggleFull() }
+            else Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(rad(10))
+            if (item.kind == "YT") YouTubePlayer(item.url, playerMod) else StreamPlayer(item.url, playerMod, speed) { toggleFull() }
         }
         if (full) {
             Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { PlayerButton("✕ EXIT FULL") { toggleFull() } }
@@ -185,9 +204,9 @@ fun PlayerOverlay(item: Playable, onClose: () -> Unit) {
 private fun PlayerButton(label: String, tint: Color = Muted, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(rad(8))
             .background(Panel)
-            .border(1.dp, Border, RoundedCornerShape(8.dp))
+            .border(1.dp, Border, rad(8))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) { Text(label, color = tint, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
@@ -222,7 +241,7 @@ private fun YouTubePlayer(url: String, modifier: Modifier) {
 }
 
 @Composable
-private fun StreamPlayer(url: String, modifier: Modifier, onToggleFull: () -> Unit) {
+private fun StreamPlayer(url: String, modifier: Modifier, speed: Float, onToggleFull: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val toggle by rememberUpdatedState(onToggleFull)
@@ -233,6 +252,7 @@ private fun StreamPlayer(url: String, modifier: Modifier, onToggleFull: () -> Un
             playWhenReady = true
         }
     }
+    LaunchedEffect(speed, exo) { exo.setPlaybackSpeed(speed) }
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
