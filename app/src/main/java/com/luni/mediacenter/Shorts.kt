@@ -50,7 +50,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 private val shortUrlCache = HashMap<String, String>()
@@ -79,10 +83,15 @@ fun ShortsOverlay(onClose: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var round by remember { mutableStateOf(0) }
+    var lastErr by remember { mutableStateOf<String?>(null) }
 
     suspend fun fetch(): List<MediaResult> {
         val topics = if (feed == "FOR YOU") interestList().shuffled().take(3) else listOf(feed.lowercase())
-        val all = topics.flatMap { runCatching { searchShorts(it) }.getOrDefault(emptyList()) }
+        val all = coroutineScope {
+            topics.map { t ->
+                async { runCatching { searchShorts(t) }.onFailure { lastErr = it.message }.getOrDefault(emptyList()) }
+            }.awaitAll().flatten()
+        }
         return all.distinctBy { it.url }.shuffled()
     }
 
@@ -90,7 +99,8 @@ fun ShortsOverlay(onClose: () -> Unit) {
         loading = true; error = null; clips = emptyList(); round = 0
         val r = fetch()
         clips = r
-        if (r.isEmpty()) error = "couldn't find any shorts right now. check your connection and try another feed."
+        if (r.isEmpty()) error = "couldn't find any shorts right now. check your connection and try another feed." +
+            (lastErr?.let { "\n\n($it)" } ?: "")
         loading = false
     }
 
@@ -175,14 +185,19 @@ private fun ShortPlayer(watchUrl: String) {
     }
 
     val s = src
-    if (s != null) {
+    if (s != null && !failed) {
         val exo = remember(s) {
-            ExoPlayer.Builder(ctx).build().apply {
+            ExoPlayer.Builder(ctx).setMediaSourceFactory(streamSources(ctx)).build().apply {
                 setMediaItem(MediaItem.fromUri(s)); repeatMode = Player.REPEAT_MODE_ONE
                 prepare(); playWhenReady = true
             }
         }
-        DisposableEffect(exo) { onDispose { exo.release() } }
+        DisposableEffect(exo) {
+            // if the direct stream is refused or broken, drop to YouTube's embedded player instead of a black screen
+            val l = object : Player.Listener { override fun onPlayerError(error: PlaybackException) { failed = true } }
+            exo.addListener(l)
+            onDispose { exo.removeListener(l); exo.release() }
+        }
         LaunchedEffect(paused) { exo.playWhenReady = !paused }
         AndroidView(
             modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { paused = !paused },

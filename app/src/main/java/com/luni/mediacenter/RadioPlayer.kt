@@ -37,6 +37,11 @@ data class RadioState(
 private const val STREAM_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
+/** ExoPlayer media sources with a browser user agent (YouTube's servers can refuse the default one). */
+internal fun streamSources(ctx: Context) = DefaultMediaSourceFactory(ctx).setDataSourceFactory(
+    DefaultHttpDataSource.Factory().setUserAgent(STREAM_UA).setAllowCrossProtocolRedirects(true)
+)
+
 /** A YouTube video played as audio in the radio player (its `url` is the youtube.com/watch?v= link). */
 fun Station.isYt() = url.contains("youtube.com/watch?v=")
 

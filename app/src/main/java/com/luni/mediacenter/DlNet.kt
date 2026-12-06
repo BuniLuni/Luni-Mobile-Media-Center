@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.io.ByteArrayOutputStream
@@ -293,6 +294,20 @@ object Yt {
     }
 
     fun info(url: String): StreamInfo { init(); return StreamInfo.getInfo(ServiceList.YouTube, url) }
+
+    /** Short clips (<= 70 s; up to 3 min if there are too few) found through NewPipe's YouTube search. */
+    fun searchShortClips(query: String): List<MediaResult> {
+        init()
+        val ex = ServiceList.YouTube.getSearchExtractor(query, listOf("videos"), "")
+        ex.fetchPage()
+        val items = ex.initialPage.items.filterIsInstance<StreamInfoItem>().filter { it.url.contains("v=") }
+        fun clip(i: StreamInfoItem): MediaResult {
+            val id = i.url.substringAfter("v=").substringBefore("&")
+            return MediaResult("SHORT", i.name, i.uploaderName.orEmpty(), "https://www.youtube.com/watch?v=$id", "https://i.ytimg.com/vi/$id/hqdefault.jpg")
+        }
+        val strict = items.filter { it.duration in 1..70 }
+        return (if (strict.size >= 5) strict else items.filter { it.duration in 1..180 }).map { clip(it) }
+    }
 
     fun isLive(i: StreamInfo) = i.streamType == StreamType.LIVE_STREAM || i.streamType == StreamType.AUDIO_LIVE_STREAM
 

@@ -173,6 +173,27 @@ suspend fun fetchFeed(url: String, kind: String = "RSS"): List<MediaResult> =
 private fun durSeconds(t: String): Int =
     t.split(":").mapNotNull { it.trim().toIntOrNull() }.fold(0) { a, b -> a * 60 + b }
 
+/** Items YouTube shows in its Shorts shelves (new and old layouts): (videoId, title). */
+private fun collectShortIds(node: Any?, out: MutableList<Pair<String, String>>) {
+    when (node) {
+        is JSONObject -> {
+            node.optJSONObject("reelItemRenderer")?.let { r ->
+                val id = r.optString("videoId")
+                if (id.isNotEmpty()) out += id to r.text("headline")
+            }
+            node.optJSONObject("shortsLockupViewModel")?.let { r ->
+                val id = r.optJSONObject("onTap")?.optJSONObject("innertubeCommand")
+                    ?.optJSONObject("reelWatchEndpoint")?.optString("videoId").orEmpty()
+                    .ifEmpty { r.optString("entityId").removePrefix("shorts-shelf-item-") }
+                val title = r.optJSONObject("overlayMetadata")?.optJSONObject("primaryText")?.optString("content").orEmpty()
+                if (id.length == 11) out += id to title
+            }
+            for (k in node.keys()) collectShortIds(node.opt(k), out)
+        }
+        is JSONArray -> for (i in 0 until node.length()) collectShortIds(node.opt(i), out)
+    }
+}
+
 private fun scrapeShortsPage(url: String): List<MediaResult> {
     val html = httpGet(url, youtube = true)
     val marker = "var ytInitialData = "
@@ -182,21 +203,29 @@ private fun scrapeShortsPage(url: String): List<MediaResult> {
     val data = JSONObject(JSONTokener(html.substring(start + marker.length, end)))
     val videos = mutableListOf<JSONObject>()
     collectVideos(data, videos)
-    return videos.mapNotNull { v ->
+    val fromVideos = videos.mapNotNull { v ->
         val id = v.optString("videoId").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val secs = durSeconds(v.text("lengthText"))
         if (secs !in 1..70) return@mapNotNull null
         MediaResult("SHORT", v.text("title"), v.text("ownerText"), "https://www.youtube.com/watch?v=$id",
             "https://i.ytimg.com/vi/$id/hqdefault.jpg")
     }
+    val shelf = mutableListOf<Pair<String, String>>()
+    collectShortIds(data, shelf)
+    val fromShelf = shelf.map { (id, title) ->
+        MediaResult("SHORT", title.ifBlank { "Short" }, "", "https://www.youtube.com/watch?v=$id", "https://i.ytimg.com/vi/$id/hqdefault.jpg")
+    }
+    return fromVideos + fromShelf
 }
 
 /** Clips of a minute or less for the SHORTS feed. */
 suspend fun searchShorts(query: String): List<MediaResult> = withContext(Dispatchers.IO) {
     // sp=... is YouTube's "under 4 minutes" filter; we then keep only clips of 70 seconds or less
-    var out = runCatching { scrapeShortsPage("https://www.youtube.com/results?hl=en&sp=EgIYAQ%253D%253D&search_query=${enc("$query shorts")}") }
+    var out = runCatching { scrapeShortsPage("https://www.youtube.com/results?hl=en&sp=EgIYAQ%3D%3D&search_query=${enc("$query shorts")}") }
         .getOrDefault(emptyList())
     if (out.size < 5) out = out + runCatching { scrapeShortsPage("https://www.youtube.com/results?hl=en&search_query=${enc("$query #shorts")}") }
         .getOrDefault(emptyList())
+    // last resort: NewPipe's search (kept working against YouTube changes), keeping only short clips
+    if (out.size < 5) out = out + runCatching { Yt.searchShortClips("$query #shorts") }.getOrDefault(emptyList())
     out.distinctBy { it.url }
 }
